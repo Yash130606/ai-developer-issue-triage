@@ -4,6 +4,11 @@ from app.repositories.analysis_repository import AIAnalysisRepository
 from app.repositories.issue_repository import IssueRepository
 from app.schemas.ai_analysis import AIAnalysisResponse
 
+from app.services.triage_rules import (
+    determine_final_priority,
+    normalize_team,
+)
+
 
 class AIService:
     """Handles AI-powered issue analysis."""
@@ -44,19 +49,30 @@ class AIService:
         # 3. Validate AI output
         validated = AIAnalysisResponse(**result)
 
-        # 4. Update issue with AI triage information
+        # 4. Normalize AI-generated values
+        normalized_team = normalize_team(
+            validated.assigned_team
+        )
+
+        final_priority = determine_final_priority(
+            validated.priority,
+            validated.severity,
+        )
+
+        # 5. Update issue
         self.issue_repository.update(
             db,
             issue,
             {
                 "category": validated.category,
                 "severity": validated.severity,
-                "priority": validated.priority,
-                "assigned_team": validated.assigned_team,
+                "priority": final_priority,
+                "assigned_team": normalized_team,
+                "status": "IN_PROGRESS",
             },
         )
 
-        # 5. Save AI reasoning
+        # 6. Save AI reasoning
         analysis = AIAnalysis(
             issue_id=issue.id,
             possible_cause=validated.possible_cause,
@@ -69,4 +85,13 @@ class AIService:
             analysis,
         )
 
-        return validated
+        # 7. Return normalized result
+        return AIAnalysisResponse(
+            category=validated.category,
+            severity=validated.severity,
+            priority=final_priority,
+            assigned_team=normalized_team,
+            possible_cause=validated.possible_cause,
+            recommendation=validated.recommendation,
+            confidence=validated.confidence,
+        )
