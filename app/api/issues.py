@@ -1,0 +1,121 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.database.dependencies import get_db
+from app.repositories.issue_repository import IssueRepository
+from app.schemas.issue import IssueCreate, IssueResponse, IssueUpdate
+from app.services.issue_service import IssueService
+
+
+router = APIRouter(
+    prefix="/issues",
+    tags=["Issues"],
+)
+
+
+def get_issue_service() -> IssueService:
+    return IssueService(IssueRepository())
+
+
+@router.post(
+    "",
+    response_model=IssueResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_issue(
+    issue_data: IssueCreate,
+    db: Session = Depends(get_db),
+):
+    service = get_issue_service()
+
+    return service.create_issue(
+        db=db,
+        title=issue_data.title,
+        description=issue_data.description,
+    )
+
+
+@router.get(
+    "",
+    response_model=list[IssueResponse],
+)
+def get_all_issues(
+    db: Session = Depends(get_db),
+):
+    service = get_issue_service()
+
+    return service.get_all_issues(db)
+
+@router.get(
+    "/{issue_id}",
+    response_model=IssueResponse,
+)
+def get_issue(
+    issue_id: int,
+    db: Session = Depends(get_db),
+):
+    service = get_issue_service()
+
+    issue = service.get_issue(
+        db=db,
+        issue_id=issue_id,
+    )
+
+    if issue is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Issue {issue_id} not found",
+        )
+
+    return issue
+
+
+@router.put(
+    "/{issue_id}",
+    response_model=IssueResponse,
+)
+def update_issue(
+    issue_id: int,
+    issue_data: IssueUpdate,
+    db: Session = Depends(get_db),
+):
+    service = get_issue_service()
+
+    updates = issue_data.model_dump(
+        exclude_unset=True,
+    )
+
+    issue = service.update_issue(
+        db=db,
+        issue_id=issue_id,
+        updates=updates,
+    )
+
+    if issue is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Issue {issue_id} not found",
+        )
+
+    return issue
+
+@router.delete(
+    "/{issue_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_issue(
+    issue_id: int,
+    db: Session = Depends(get_db),
+):
+    service = get_issue_service()
+
+    deleted = service.delete_issue(
+        db=db,
+        issue_id=issue_id,
+    )
+
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Issue {issue_id} not found",
+        )
