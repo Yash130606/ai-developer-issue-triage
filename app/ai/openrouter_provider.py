@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from openai import OpenAI
 
 from app.ai.base import AIProvider
-
+from app.exceptions import AIServiceError
 
 load_dotenv()
 
@@ -74,16 +74,21 @@ Rules:
 8. Do not include markdown.
 9. Do not include explanations outside the JSON.
 """
-
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt,
-                }
+        
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": prompt,
+                    }
             ],
         )
+        except Exception as exc:
+            raise AIServiceError(
+                f"AI provider request failed: {exc}"
+            ) from exc
 
         content = response.choices[0].message.content
 
@@ -92,4 +97,9 @@ Rules:
                 "LLM returned an empty response"
             )
 
-        return json.loads(content)
+        try:
+            return json.loads(content)
+        except json.JSONDecodeError as exc:
+            raise AIServiceError(
+                "AI provider returned invalid JSON"
+            ) from exc

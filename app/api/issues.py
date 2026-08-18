@@ -5,6 +5,7 @@ from app.database.dependencies import get_db
 from app.repositories.issue_repository import IssueRepository
 from app.schemas.issue import IssueCreate, IssueResponse, IssueUpdate
 from app.services.issue_service import IssueService
+from app.exceptions import AIServiceError
 
 from app.ai.openrouter_provider import OpenRouterProvider
 from app.repositories.analysis_repository import AIAnalysisRepository
@@ -155,5 +156,11 @@ def analyze_issue(
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        )
+    
+    except AIServiceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         )

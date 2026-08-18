@@ -4,6 +4,10 @@ from app.repositories.analysis_repository import AIAnalysisRepository
 from app.repositories.issue_repository import IssueRepository
 from app.schemas.ai_analysis import AIAnalysisResponse
 
+from pydantic import ValidationError
+
+from app.exceptions import AIServiceError
+
 from app.services.triage_rules import (
     determine_final_priority,
     normalize_team,
@@ -47,7 +51,12 @@ class AIService:
         )
 
         # 3. Validate AI output
-        validated = AIAnalysisResponse(**result)
+        try:
+            validated = AIAnalysisResponse(**result)
+        except ValidationError as exc:
+            raise AIServiceError(
+                "AI provider returned an invalid analysis format"
+            ) from exc
 
         # 4. Normalize AI-generated values
         normalized_team = normalize_team(
