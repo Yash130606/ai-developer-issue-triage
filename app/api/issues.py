@@ -6,6 +6,11 @@ from app.repositories.issue_repository import IssueRepository
 from app.schemas.issue import IssueCreate, IssueResponse, IssueUpdate
 from app.services.issue_service import IssueService
 
+from app.ai.openrouter_provider import OpenRouterProvider
+from app.repositories.analysis_repository import AIAnalysisRepository
+from app.services.ai_service import AIService
+from app.ai.base import AIProvider
+
 
 router = APIRouter(
     prefix="/issues",
@@ -118,4 +123,37 @@ def delete_issue(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Issue {issue_id} not found",
+        )
+    
+def get_ai_service() -> AIService:
+    return AIService(
+        provider=OpenRouterProvider(),
+        issue_repository=IssueRepository(),
+        analysis_repository=AIAnalysisRepository(),
+    )
+
+@router.post(
+    "/{issue_id}/analyze",
+)
+def analyze_issue(
+    issue_id: int,
+    db: Session = Depends(get_db),
+):
+    service = get_ai_service()
+
+    try:
+        result = service.analyze_issue(
+            db=db,
+            issue_id=issue_id,
+        )
+
+        return {
+            "issue_id": issue_id,
+            "analysis": result.model_dump(),
+        }
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
         )

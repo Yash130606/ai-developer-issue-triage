@@ -21,12 +21,13 @@ class IssueRepository:
     def delete(self, db: Session, issue: Issue) -> None:
         db.delete(issue)
         db.commit()
-
+        
     def update(self, db: Session, issue: Issue, updates: dict) -> Issue:
         for field, value in updates.items():
             if hasattr(issue, field):
                 setattr(issue, field, value)
-                
+
         db.commit()
         db.refresh(issue)
+
         return issue
