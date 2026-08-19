@@ -1,16 +1,17 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.ai.openrouter_provider import OpenRouterProvider
 from app.database.dependencies import get_db
+from app.exceptions import AIServiceError
+from app.repositories.analysis_repository import AIAnalysisRepository
+from app.repositories.issue_history_repository import IssueHistoryRepository
 from app.repositories.issue_repository import IssueRepository
 from app.schemas.issue import IssueCreate, IssueResponse, IssueUpdate
-from app.services.issue_service import IssueService
-from app.exceptions import AIServiceError
-
-from app.ai.openrouter_provider import OpenRouterProvider
-from app.repositories.analysis_repository import AIAnalysisRepository
 from app.services.ai_service import AIService
-from app.ai.base import AIProvider
+from app.services.issue_history_service import IssueHistoryService
+from app.services.issue_service import IssueService
+from app.api.dependencies import require_authority
 
 
 router = APIRouter(
@@ -20,7 +21,19 @@ router = APIRouter(
 
 
 def get_issue_service() -> IssueService:
-    return IssueService(IssueRepository())
+    return IssueService(
+        repository=IssueRepository(),
+        history_repository=IssueHistoryRepository(),
+    )
+
+
+def get_ai_service() -> AIService:
+    return AIService(
+        provider=OpenRouterProvider(),
+        issue_repository=IssueRepository(),
+        analysis_repository=AIAnalysisRepository(),
+        history_repository=IssueHistoryRepository(),
+    )
 
 
 @router.post(
@@ -51,6 +64,7 @@ def get_all_issues(
     service = get_issue_service()
 
     return service.get_all_issues(db)
+
 
 @router.get(
     "/{issue_id}",
@@ -84,6 +98,7 @@ def update_issue(
     issue_id: int,
     issue_data: IssueUpdate,
     db: Session = Depends(get_db),
+    current_user=Depends(require_authority),
 ):
     service = get_issue_service()
 
@@ -105,6 +120,7 @@ def update_issue(
 
     return issue
 
+
 @router.delete(
     "/{issue_id}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -112,6 +128,7 @@ def update_issue(
 def delete_issue(
     issue_id: int,
     db: Session = Depends(get_db),
+    current_user=Depends(require_authority),
 ):
     service = get_issue_service()
 
@@ -125,13 +142,9 @@ def delete_issue(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Issue {issue_id} not found",
         )
-    
-def get_ai_service() -> AIService:
-    return AIService(
-        provider=OpenRouterProvider(),
-        issue_repository=IssueRepository(),
-        analysis_repository=AIAnalysisRepository(),
-    )
+
+    return None
+
 
 @router.post(
     "/{issue_id}/analyze",
@@ -139,6 +152,7 @@ def get_ai_service() -> AIService:
 def analyze_issue(
     issue_id: int,
     db: Session = Depends(get_db),
+    current_user=Depends(require_authority),
 ):
     service = get_ai_service()
 
@@ -158,9 +172,39 @@ def analyze_issue(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         )
-    
+
     except AIServiceError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         )
+
+
+@router.get(
+    "/{issue_id}/history",
+)
+def get_issue_history(
+    issue_id: int,
+    db: Session = Depends(get_db),
+):
+    service = get_issue_service()
+
+    issue = service.get_issue(
+        db=db,
+        issue_id=issue_id,
+    )
+
+    if issue is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Issue {issue_id} not found",
+        )
+
+    history_service = IssueHistoryService(
+        IssueHistoryRepository()
+    )
+
+    return history_service.get_issue_history(
+        db=db,
+        issue_id=issue_id,
+    )

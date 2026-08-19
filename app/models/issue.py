@@ -5,7 +5,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.connection import Base
 from typing import TYPE_CHECKING
-
 from sqlalchemy.orm import relationship
 
 if TYPE_CHECKING:
@@ -72,4 +71,11 @@ class Issue(Base):
     analyses: Mapped[list["AIAnalysis"]] = relationship(
         back_populates="issue",
         cascade="all, delete-orphan",
+    )
+    
+    history = relationship(
+    "IssueHistory",
+    back_populates="issue",
+    cascade="all, delete-orphan",
+    order_by="IssueHistory.created_at",
     )

@@ -1,13 +1,13 @@
-from app.ai.base import AIProvider
-from app.models.analysis import AIAnalysis
-from app.repositories.analysis_repository import AIAnalysisRepository
-from app.repositories.issue_repository import IssueRepository
-from app.schemas.ai_analysis import AIAnalysisResponse
-
 from pydantic import ValidationError
 
+from app.ai.base import AIProvider
 from app.exceptions import AIServiceError
-
+from app.models.analysis import AIAnalysis
+from app.repositories.analysis_repository import AIAnalysisRepository
+from app.repositories.issue_history_repository import IssueHistoryRepository
+from app.repositories.issue_repository import IssueRepository
+from app.schemas.ai_analysis import AIAnalysisResponse
+from app.services.issue_history_service import IssueHistoryService
 from app.services.triage_rules import (
     determine_final_priority,
     normalize_team,
@@ -22,10 +22,15 @@ class AIService:
         provider: AIProvider,
         issue_repository: IssueRepository,
         analysis_repository: AIAnalysisRepository,
+        history_repository: IssueHistoryRepository | None = None,
     ):
         self.provider = provider
         self.issue_repository = issue_repository
         self.analysis_repository = analysis_repository
+
+        self.history_service = IssueHistoryService(
+            history_repository or IssueHistoryRepository()
+        )
 
     def analyze_issue(
         self,
@@ -45,10 +50,18 @@ class AIService:
             )
 
         # 2. Ask AI provider to analyze issue
-        result = self.provider.analyze_issue(
-            title=issue.title,
-            description=issue.description,
-        )
+        try:
+            result = self.provider.analyze_issue(
+                title=issue.title,
+                description=issue.description,
+            )
+        except AIServiceError:
+            # Preserve known AI service errors
+            raise
+        except Exception as exc:
+            raise AIServiceError(
+                "AI provider failed while analyzing the issue"
+            ) from exc
 
         # 3. Validate AI output
         try:
@@ -68,7 +81,7 @@ class AIService:
             validated.severity,
         )
 
-        # 5. Update issue
+        # 5. Update issue with AI triage result
         self.issue_repository.update(
             db,
             issue,
@@ -94,7 +107,15 @@ class AIService:
             analysis,
         )
 
-        # 7. Return normalized result
+        # 7. Record AI analysis in audit history
+        self.history_service.record_event(
+            db=db,
+            issue_id=issue.id,
+            event_type="AI_ANALYZED",
+            description="AI triage analysis completed",
+        )
+
+        # 8. Return normalized result
         return AIAnalysisResponse(
             category=validated.category,
             severity=validated.severity,
